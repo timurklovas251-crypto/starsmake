@@ -27,10 +27,10 @@ import html
 import json
 import logging
 import sqlite3
+import tempfile
 import time
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -40,6 +40,13 @@ from aiogram.types import (
     InlineKeyboardMarkup as Kb,
     Message,
 )
+
+# Совместимость с разными версиями aiogram
+try:
+    from aiogram.client.default import DefaultBotProperties
+    BOT_KWARGS = {"default": DefaultBotProperties(parse_mode=ParseMode.HTML)}
+except ImportError:
+    BOT_KWARGS = {"parse_mode": ParseMode.HTML}
 
 logging.basicConfig(level=logging.INFO)
 
@@ -54,7 +61,11 @@ http = None
 awaiting_promo = set()
 
 # ====================== БАЗА ДАННЫХ ======================
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot3.db")
+_base_dir = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(_base_dir, "bot3.db")
+if not os.access(_base_dir, os.W_OK):
+    DB_PATH = os.path.join(tempfile.gettempdir(), "bot3.db")
+
 db = sqlite3.connect(DB_PATH)
 db.row_factory = sqlite3.Row
 db.executescript(
@@ -613,13 +624,4 @@ async def cb_payout_decision(callback: CallbackQuery, bot: Bot):
         note = f"✅ Ваша выплата {row['stars']:.2f} ⭐ выполнена!"
         mark = "✅ Выплачено"
     else:
-        db.execute("UPDATE payouts SET status = 'rejected' WHERE id = ?", (row["id"],))
-        db.commit()
-        add_earning(row["tg_user_id"], row["stars"], False, "refund", str(row["id"]))
-        note = f"↩️ Заявка отклонена, {row['stars']:.2f} ⭐ возвращены на баланс."
-        mark = "↩️ Возвращено"
-    try:
-        await bot.send_message(row["tg_user_id"], note)
-    except Exception:
-        pass
-    await
+        db.execute("UPDATE payouts SET status = 'rejected' WHERE id = ?", (row[
