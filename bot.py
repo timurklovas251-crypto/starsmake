@@ -54,8 +54,7 @@ def menu():
     kb.button(text="🎁 Вывести звёзды", callback_data="out")
     kb.button(text="🏆 Топ рефоводов", callback_data="top")
     kb.button(text="📋 Задания", callback_data="tasks")
-    if LK_CODE: kb.button(text="🔗 Заработать по ссылке", callback_data="lk")
-    kb.adjust(1, 1, 2, 2, 1)
+    kb.adjust(1, 1, 2, 2)
     return kb.as_markup()
 
 async def home(uid):
@@ -109,16 +108,35 @@ async def cb_profile(c: CallbackQuery):
                back().as_markup(), img="profile", parse_mode="HTML")
     await c.answer()
 
-@dp.callback_query(F.data == "lk")
-async def cb_lk(c: CallbackQuery):
-    uid = c.from_user.id
-    link = f"https://telegram.me/linknibot/app?startapp=x_{LK_CODE}_{uid}"
+# ---- задание «по ссылке» внутри раздела «Задания» ----
+def lk_view(uid):
+    if not LK_CODE: return None
     today = q("select count(*) n from lk_log where owner=? and ts>?", uid, int(time.time()) - 86400, one=True)["n"]
-    await show(c, f"<b>🔗 Заработать по ссылке</b>\nПройди сам или кидай друзьям, в чаты и каналы. "
-                  f"За каждого, кто перейдёт и подпишется на спонсоров, ты получаешь +{LK_REWARD}⭐.\n\n"
-                  f"Твоя ссылка:\n{link}\n\nЗасчитано за сутки: {today}/{LK_DAILY}",
-               back().as_markup(), parse_mode="HTML")
-    await c.answer()
+    if today >= LK_DAILY: return None
+    link = f"https://telegram.me/linknibot/app?startapp=x_{LK_CODE}_{uid}"
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🔎 Подписаться", url=link, style="primary")
+    kb.button(text="✅ Подтвердить", callback_data="lkchk", style="success")
+    kb.button(text="« Назад в меню", callback_data="menu")
+    kb.button(text="➡️ Пропустить", callback_data="tskip")
+    kb.adjust(2, 2)
+    return (f"Нажми «Подписаться», подпишись на спонсоров и нажми «Подтвердить»\n\n"
+            f"Вознаграждение: +{LK_REWARD}⭐\n\n"
+            f"<blockquote>⚠️ <b>Важно:</b> не отписывайтесь от каналов в течение 24 часов.</blockquote>"), kb.as_markup()
+
+@dp.callback_query(F.data == "lkchk")
+async def cb_lkchk(c: CallbackQuery):
+    uid = c.from_user.id
+    today = q("select count(*) n from lk_log where owner=? and ts>?", uid, int(time.time()) - 86400, one=True)["n"]
+    if today:
+        await c.answer(f"Засчитано за сутки: {today}/{LK_DAILY}\nБаланс: {user(uid)['stars']:.2f}⭐", show_alert=True)
+    else:
+        await c.answer("Подписка пока не засчитана. Подпишись по кнопке и подожди пару секунд.", show_alert=True)
+
+@dp.callback_query(F.data == "tskip")
+async def cb_tskip(c: CallbackQuery):
+    t, kb = task_view(c.from_user.id)
+    await show(c, t, kb); await c.answer()
 
 @dp.callback_query(F.data == "ref")
 async def cb_ref(c: CallbackQuery):
@@ -176,8 +194,8 @@ async def fl_view(tg_user):
 
 @dp.callback_query(F.data == "tasks")
 async def cb_tasks(c: CallbackQuery):
-    t, kb = await fl_view(c.from_user) or task_view(c.from_user.id)
-    await show(c, t, kb); await c.answer()
+    t, kb = await fl_view(c.from_user) or lk_view(c.from_user.id) or task_view(c.from_user.id)
+    await show(c, t, kb, parse_mode="HTML"); await c.answer()
 
 @dp.callback_query(F.data == "flcheck")
 async def cb_flcheck(c: CallbackQuery):
