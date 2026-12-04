@@ -4,7 +4,8 @@ import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, CommandObject, Command
-from aiogram.types import Message, CallbackQuery, WebAppInfo
+from aiogram.types import Message, CallbackQuery, WebAppInfo, FSInputFile, InputMediaPhoto
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 TOKEN = os.environ["BOT_TOKEN"]
@@ -44,10 +45,11 @@ def menu():
     kb = InlineKeyboardBuilder()
     kb.button(text="👥 Пригласить друга", callback_data="ref")
     if WEBAPP: kb.button(text="🧸 Мини-апп", web_app=WebAppInfo(url=WEBAPP))
+    kb.button(text="👤 Профиль", callback_data="profile")
     kb.button(text="🎁 Вывести звёзды", callback_data="out")
     kb.button(text="🏆 Топ рефоводов", callback_data="top")
     kb.button(text="📋 Задания", callback_data="tasks")
-    kb.adjust(1, 1, 2, 1)
+    kb.adjust(1, 1, 2, 2)
     return kb.as_markup()
 
 async def home(uid):
@@ -64,22 +66,49 @@ async def start(m: Message, command: CommandObject):
             ref = int(a[4:])
         q("insert into users(id,username,referrer) values(?,?,?)", uid, m.from_user.username, ref)
     t, kb = await home(uid)
-    await m.answer(t, reply_markup=kb, parse_mode="HTML")
+    r = await m.answer_photo(pic("main"), caption=t, reply_markup=kb, parse_mode="HTML")
+    _fid["main"] = r.photo[-1].file_id
 
 @dp.callback_query(F.data == "menu")
 async def cb_menu(c: CallbackQuery):
     t, kb = await home(c.from_user.id)
-    await c.message.edit_text(t, reply_markup=kb, parse_mode="HTML"); await c.answer()
+    await show(c, t, kb, parse_mode="HTML"); await c.answer()
 
 def back():
     kb = InlineKeyboardBuilder(); kb.button(text="« В меню", callback_data="menu"); return kb
+
+# ---- картинки к сообщениям ----
+BASE = os.path.dirname(os.path.abspath(__file__))
+IMG = {"main": "pic_main.jpg", "profile": "pic_profile.jpg"}
+_fid = {}
+
+def pic(name): return _fid.get(name) or FSInputFile(os.path.join(BASE, IMG[name]))
+
+async def show(c: CallbackQuery, text, reply_markup, img="main", parse_mode=None):
+    try:
+        r = await c.message.edit_media(InputMediaPhoto(media=pic(img), caption=text, parse_mode=parse_mode),
+                                       reply_markup=reply_markup)
+    except TelegramBadRequest as e:
+        if "not modified" in str(e): return
+        r = await c.message.answer_photo(pic(img), caption=text, reply_markup=reply_markup, parse_mode=parse_mode)
+    if isinstance(r, Message) and r.photo: _fid[img] = r.photo[-1].file_id
+
+@dp.callback_query(F.data == "profile")
+async def cb_profile(c: CallbackQuery):
+    uid = c.from_user.id; u = user(uid)
+    n = q("select count(*) n from users where referrer=?", uid, one=True)["n"]
+    link = f"https://t.me/{(await bot.me()).username}?start=ref_{uid}"
+    await show(c, f"<b>👤 Твой профиль</b>\n\nID: {uid}\n⭐ Баланс: {u['stars']:.2f}\nЗаданий выполнено: {u['tasks_done']}\n"
+                  f"Рефералов: {n}\nС рефералов заработано: {u['ref_earned']:.2f}⭐\n\nТвоя ссылка:\n{link}",
+               back().as_markup(), img="profile", parse_mode="HTML")
+    await c.answer()
 
 @dp.callback_query(F.data == "ref")
 async def cb_ref(c: CallbackQuery):
     uid = c.from_user.id; u = user(uid)
     link = f"https://t.me/{(await bot.me()).username}?start=ref_{uid}"
     n = q("select count(*) n from users where referrer=?", uid, one=True)["n"]
-    await c.message.edit_text(
+    await show(c,
         f"<b>Заработать звёзды</b>\nЗа каждого друга: {REF_REWARD}⭐ (после того как он выполнит {REF_AFTER} заданий)\n\n"
         f"Твоя ссылка:\n{link}\n\nПриглашено: {n}\nЗаработано: {u['ref_earned']:.2f}⭐",
         reply_markup=back().as_markup(), parse_mode="HTML"); await c.answer()
@@ -131,7 +160,7 @@ async def fl_view(tg_user):
 @dp.callback_query(F.data == "tasks")
 async def cb_tasks(c: CallbackQuery):
     t, kb = await fl_view(c.from_user) or task_view(c.from_user.id)
-    await c.message.edit_text(t, reply_markup=kb); await c.answer()
+    await show(c, t, kb); await c.answer()
 
 @dp.callback_query(F.data == "flcheck")
 async def cb_flcheck(c: CallbackQuery):
@@ -148,8 +177,7 @@ async def cb_flcheck(c: CallbackQuery):
             q("delete from fl_issued where user_id=? and offer_id=?", uid, row["offer_id"])
     await c.answer(f"+{total:.2f}⭐ начислено!" if total else "Задания ещё не выполнены", show_alert=True)
     t, kb = await fl_view(c.from_user) or task_view(uid)
-    try: await c.message.edit_text(t, reply_markup=kb)
-    except Exception: pass
+    await show(c, t, kb)
 
 async def fl_hook(req):
     body = await req.read()
@@ -186,15 +214,15 @@ async def cb_chk(c: CallbackQuery):
     if u["tasks_done"] + 1 == REF_AFTER and u["referrer"]:
         q("update users set stars=stars+?, ref_earned=ref_earned+?, xp=xp+20 where id=?", REF_REWARD, REF_REWARD, u["referrer"])
     await c.answer(f"+{reward}⭐")
-    t, kb = task_view(uid); await c.message.edit_text(t, reply_markup=kb)
+    t, kb = task_view(uid); await show(c, t, kb)
 
 @dp.callback_query(F.data == "out")
 async def cb_out(c: CallbackQuery):
     u = user(c.from_user.id); kb = InlineKeyboardBuilder()
     for a in (15, 25, 50, 100, 250, 500): kb.button(text=f"⭐ {a}", callback_data=f"w:{a}")
     kb.button(text="« Назад", callback_data="menu"); kb.adjust(2, 2, 2, 1)
-    await c.message.edit_text(f"<b>Вывод звёзд</b>\nБаланс: {u['stars']:.2f}⭐\nМинимум: {MIN_OUT}⭐",
-                              reply_markup=kb.as_markup(), parse_mode="HTML"); await c.answer()
+    await show(c, f"<b>Вывод звёзд</b>\nБаланс: {u['stars']:.2f}⭐\nМинимум: {MIN_OUT}⭐",
+               reply_markup=kb.as_markup(), parse_mode="HTML"); await c.answer()
 
 @dp.callback_query(F.data.startswith("w:"))
 async def cb_w(c: CallbackQuery):
@@ -212,7 +240,7 @@ async def cb_top(c: CallbackQuery):
                 where u.created>? group by r.id order by n desc limit 10""", int(time.time()) - 86400)
     txt = "<b>🏆 Топ по приглашениям за 24ч</b>\n\n" + ("\n".join(
         f"{i}. @{r['username'] or r['id']} — {r['n']}" for i, r in enumerate(rows, 1)) or "Пока пусто")
-    await c.message.edit_text(txt, reply_markup=back().as_markup(), parse_mode="HTML"); await c.answer()
+    await show(c, txt, back().as_markup(), parse_mode="HTML"); await c.answer()
 
 @dp.message(Command("addtask"))
 async def addtask(m: Message, command: CommandObject):
