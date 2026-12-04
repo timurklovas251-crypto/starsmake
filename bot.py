@@ -4,7 +4,7 @@ import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, CommandObject, Command
-from aiogram.types import Message, CallbackQuery, WebAppInfo, FSInputFile, InputMediaPhoto
+from aiogram.types import Message, CallbackQuery, WebAppInfo, FSInputFile, InputMediaPhoto, InlineKeyboardButton
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -45,15 +45,23 @@ def q(sql, *a, one=False):
 
 def user(uid): return q("select * from users where id=?", uid, one=True)
 
+# ---- цветные кнопки (primary=синяя, success=зелёная, danger=красная) ----
+# Если версия aiogram старая и не знает про style, цвет просто пропускается.
+HAS_STYLE = "style" in InlineKeyboardButton.model_fields
+
+def B(kb, text, style=None, **kw):
+    if style and HAS_STYLE: kw["style"] = style
+    kb.button(text=text, **kw)
+
 # ---------- BOT ----------
 def menu():
     kb = InlineKeyboardBuilder()
-    kb.button(text="👥 Пригласить друга", callback_data="ref")
-    if WEBAPP: kb.button(text="🧸 Мини-апп", web_app=WebAppInfo(url=WEBAPP))
-    kb.button(text="👤 Профиль", callback_data="profile")
-    kb.button(text="🎁 Вывести звёзды", callback_data="out")
-    kb.button(text="🏆 Топ рефоводов", callback_data="top")
-    kb.button(text="📋 Задания", callback_data="tasks")
+    B(kb, "👥 Пригласить друга", "success", callback_data="ref")
+    if WEBAPP: B(kb, "🧸 Мини-апп", "primary", web_app=WebAppInfo(url=WEBAPP))
+    B(kb, "👤 Профиль", "primary", callback_data="profile")
+    B(kb, "🎁 Вывести звёзды", "success", callback_data="out")
+    B(kb, "🏆 Топ рефоводов", "primary", callback_data="top")
+    B(kb, "📋 Задания", "danger", callback_data="tasks")
     kb.adjust(1, 1, 2, 2)
     return kb.as_markup()
 
@@ -80,7 +88,7 @@ async def cb_menu(c: CallbackQuery):
     await show(c, t, kb, parse_mode="HTML"); await c.answer()
 
 def back():
-    kb = InlineKeyboardBuilder(); kb.button(text="« В меню", callback_data="menu"); return kb
+    kb = InlineKeyboardBuilder(); B(kb, "« В меню", callback_data="menu"); return kb
 
 # ---- картинки к сообщениям ----
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -115,10 +123,10 @@ def lk_view(uid):
     if today >= LK_DAILY: return None
     link = f"https://telegram.me/linknibot/app?startapp=x_{LK_CODE}_{uid}"
     kb = InlineKeyboardBuilder()
-    kb.button(text="🔎 Подписаться", url=link, style="primary")
-    kb.button(text="✅ Подтвердить", callback_data="lkchk", style="success")
-    kb.button(text="« Назад в меню", callback_data="menu")
-    kb.button(text="➡️ Пропустить", callback_data="tskip")
+    B(kb, "🔎 Подписаться", "primary", url=link)
+    B(kb, "✅ Подтвердить", "success", callback_data="lkchk")
+    B(kb, "« Назад в меню", callback_data="menu")
+    B(kb, "➡️ Пропустить", callback_data="tskip")
     kb.adjust(2, 2)
     return (f"Нажми «Подписаться», подпишись на спонсоров и нажми «Подтвердить»\n\n"
             f"Вознаграждение: +{LK_REWARD}⭐\n\n"
@@ -152,11 +160,11 @@ def task_view(uid):
     t = q("select * from tasks where id not in (select task_id from done where user_id=?) order by id limit 1", uid, one=True)
     kb = InlineKeyboardBuilder()
     if not t:
-        kb.button(text="« В меню", callback_data="menu")
+        B(kb, "« В меню", callback_data="menu")
         return "😔 Задания закончились. Загляни позже или пригласи друга!", kb.as_markup()
-    kb.button(text="🔎 Перейти", url="https://t.me/" + t["channel"].lstrip("@"))
-    kb.button(text="✅ Подтвердить", callback_data=f"chk:{t['id']}")
-    kb.button(text="« В меню", callback_data="menu"); kb.adjust(2, 1)
+    B(kb, "🔎 Перейти", "primary", url="https://t.me/" + t["channel"].lstrip("@"))
+    B(kb, "✅ Подтвердить", "success", callback_data=f"chk:{t['id']}")
+    B(kb, "« В меню", callback_data="menu"); kb.adjust(2, 1)
     return (f"Подпишись на канал {t['channel']} и нажми «Подтвердить»\n\nВознаграждение: +{t['reward']}⭐\n\n"
             "⚠️ Не отписывайтесь 24 часа."), kb.as_markup()
 
@@ -186,9 +194,9 @@ async def fl_view(tg_user):
     for o in offers:
         q("insert or ignore into fl_issued(user_id,offer_id,link) values(?,?,?)", tg_user.id, o["offer_id"], o["link"])
     kb = InlineKeyboardBuilder()
-    for o in todo: kb.button(text="📢 " + o["name"], url=o["link"])
-    kb.button(text="✅ Проверить выполнение", callback_data="flcheck")
-    kb.button(text="« В меню", callback_data="menu"); kb.adjust(1)
+    for o in todo: B(kb, "📢 " + o["name"], "primary", url=o["link"])
+    B(kb, "✅ Проверить выполнение", "success", callback_data="flcheck")
+    B(kb, "« В меню", callback_data="menu"); kb.adjust(1)
     return (f"Выполни задания (+{FL_REWARD}⭐ за каждое) и нажми «Проверить».\n\n"
             "⚠️ Не отписывайся в течение 3 дней, иначе награда будет отменена."), kb.as_markup()
 
@@ -267,8 +275,8 @@ async def cb_chk(c: CallbackQuery):
 @dp.callback_query(F.data == "out")
 async def cb_out(c: CallbackQuery):
     u = user(c.from_user.id); kb = InlineKeyboardBuilder()
-    for a in (15, 25, 50, 100, 250, 500): kb.button(text=f"⭐ {a}", callback_data=f"w:{a}")
-    kb.button(text="« Назад", callback_data="menu"); kb.adjust(2, 2, 2, 1)
+    for a in (15, 25, 50, 100, 250, 500): B(kb, f"⭐ {a}", "success", callback_data=f"w:{a}")
+    B(kb, "« Назад", callback_data="menu"); kb.adjust(2, 2, 2, 1)
     await show(c, f"<b>Вывод звёзд</b>\nБаланс: {u['stars']:.2f}⭐\nМинимум: {MIN_OUT}⭐",
                reply_markup=kb.as_markup(), parse_mode="HTML"); await c.answer()
 
