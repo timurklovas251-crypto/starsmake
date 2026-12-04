@@ -1,2 +1,3 @@
 aiogram>=3.25
 aiohttp
+python-dotenv
