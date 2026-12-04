@@ -18,6 +18,10 @@ FL = "https://flowly.guru/api/v1"
 FL_KEY = os.environ.get("FLOWLY_API_KEY", "")
 FL_SECRET = os.environ.get("FLOWLY_WEBHOOK_SECRET", "")
 FL_REWARD = float(os.environ.get("FLOWLY_REWARD", "0.25"))
+LK_CODE = os.environ.get("LINKNI_CODE", "")
+LK_SECRET = os.environ.get("LINKNI_SECRET", "")
+LK_REWARD = float(os.environ.get("LINKNI_REWARD", "0.25"))
+LK_DAILY = int(os.environ.get("LINKNI_DAILY", "5"))
 
 bot, dp = Bot(TOKEN), Dispatcher()
 db = sqlite3.connect(os.environ.get("DB_PATH", "bot.db"))
@@ -32,6 +36,7 @@ create table if not exists done(user_id integer, task_id integer, primary key(us
 create table if not exists withdrawals(id integer primary key autoincrement, user_id integer, amount real, status text default 'new');
 create table if not exists fl_issued(user_id integer, offer_id integer, link text, rewarded real default 0, primary key(user_id, offer_id));
 create table if not exists fl_events(id text primary key);
+create table if not exists lk_log(owner integer, clicker integer, ts integer);
 """)
 
 def q(sql, *a, one=False):
@@ -49,7 +54,8 @@ def menu():
     kb.button(text="🎁 Вывести звёзды", callback_data="out")
     kb.button(text="🏆 Топ рефоводов", callback_data="top")
     kb.button(text="📋 Задания", callback_data="tasks")
-    kb.adjust(1, 1, 2, 2)
+    if LK_CODE: kb.button(text="🔗 Заработать по ссылке", callback_data="lk")
+    kb.adjust(1, 1, 2, 2, 1)
     return kb.as_markup()
 
 async def home(uid):
@@ -101,6 +107,17 @@ async def cb_profile(c: CallbackQuery):
     await show(c, f"<b>👤 Твой профиль</b>\n\nID: {uid}\n⭐ Баланс: {u['stars']:.2f}\nЗаданий выполнено: {u['tasks_done']}\n"
                   f"Рефералов: {n}\nС рефералов заработано: {u['ref_earned']:.2f}⭐\n\nТвоя ссылка:\n{link}",
                back().as_markup(), img="profile", parse_mode="HTML")
+    await c.answer()
+
+@dp.callback_query(F.data == "lk")
+async def cb_lk(c: CallbackQuery):
+    uid = c.from_user.id
+    link = f"https://telegram.me/linknibot/app?startapp=x_{LK_CODE}_{uid}"
+    today = q("select count(*) n from lk_log where owner=? and ts>?", uid, int(time.time()) - 86400, one=True)["n"]
+    await show(c, f"<b>🔗 Заработать по ссылке</b>\nПройди сам или кидай друзьям, в чаты и каналы. "
+                  f"За каждого, кто перейдёт и подпишется на спонсоров, ты получаешь +{LK_REWARD}⭐.\n\n"
+                  f"Твоя ссылка:\n{link}\n\nЗасчитано за сутки: {today}/{LK_DAILY}",
+               back().as_markup(), parse_mode="HTML")
     await c.answer()
 
 @dp.callback_query(F.data == "ref")
@@ -195,6 +212,19 @@ async def fl_hook(req):
             q("update fl_issued set rewarded=-1 where user_id=? and offer_id=?", row["user_id"], row["offer_id"])
     return web.Response(text="ok")
 
+async def linkni_hook(req):
+    if not LK_SECRET or not hmac.compare_digest(req.query.get("key", ""), LK_SECRET):
+        raise web.HTTPUnauthorized()
+    try: d = await req.json()
+    except Exception: return web.Response(text="ok")
+    owner = str(d.get("sub_code") or "")
+    if d.get("status") == "subscribed" and owner.isdigit() and d.get("sell_code") == LK_CODE and user(int(owner)):
+        owner, now = int(owner), int(time.time())
+        if q("select count(*) n from lk_log where owner=? and ts>?", owner, now - 86400, one=True)["n"] < LK_DAILY:
+            q("insert into lk_log values(?,?,?)", owner, d.get("user_id"), now)
+            q("update users set stars=stars+?, xp=xp+1 where id=?", LK_REWARD, owner)
+    return web.Response(text="ok")
+
 @dp.callback_query(F.data.startswith("chk:"))
 async def cb_chk(c: CallbackQuery):
     uid, tid = c.from_user.id, int(c.data[4:])
@@ -283,7 +313,7 @@ async def index(req): return web.FileResponse("webapp/index.html")
 async def main():
     app = web.Application()
     app.add_routes([web.get("/", index), web.post("/api/me", api_me), web.post("/api/case", api_case),
-                    web.post("/flowly/webhook", fl_hook)])
+                    web.post("/flowly/webhook", fl_hook), web.post("/linkni/webhook", linkni_hook)])
     runner = web.AppRunner(app); await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", PORT).start()
     await dp.start_polling(bot)
