@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мини-апп</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#0d0720;--card:#1a1233;--card2:#140d29;--line:#2e2150;--vio:#a66bff;--vio2:#6d2fe8;--gold:#ffc94d;--grn:#3ddc84;--tx:#f3eeff;--mut:#9a8cc0}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:radial-gradient(120% 40% at 50% 0,#3a1a7a 0,var(--bg) 70%) no-repeat,var(--bg);color:var(--tx);font:500 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:0 14px calc(90px + env(safe-area-inset-bottom));min-height:100vh}
+header{display:flex;align-items:center;gap:10px;padding:14px 0}
+.ava{width:46px;height:46px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:24px}
+.who{flex:1;min-width:0}.who b{display:block;font-weight:800;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who small{color:var(--mut)}
+.chip{padding:8px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:800}
+.chip.s{color:var(--gold);border-color:#5a4720}
+h1{font-size:30px;font-weight:900;letter-spacing:.5px;margin:14px 0 4px}
+p.sub{color:var(--mut);margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px}
+.card.gold{background:#2a2010;border-color:#5a4720}
+.row{display:flex;align-items:center;gap:12px}.sp{justify-content:space-between}
+.bar{height:10px;border-radius:9px;background:#0b0618;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#7fb2ff,var(--vio))}
+.bar.g i{background:linear-gradient(90deg,#ffe38a,var(--gold))}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.stat{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:12px}
+.stat small{color:var(--mut);display:block}.stat b{font-size:24px;font-weight:900}
+.btn{display:block;width:100%;padding:14px;border:0;border-radius:14px;background:linear-gradient(180deg,var(--vio),var(--vio2));color:#fff;font:800 16px inherit;font-family:inherit;cursor:pointer}
+.btn:active{transform:scale(.98)}.btn[disabled]{background:#241a40;color:var(--mut)}
+.btn.o{background:#2a2010;color:var(--gold);border:1px solid #5a4720}
+.btn.m{width:auto;padding:10px 14px;font-size:14px}
+.bear{width:120px;height:120px;border-radius:24px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;font-size:72px;position:relative}
+.bear em{position:absolute;right:0;bottom:0;background:var(--line);padding:2px 10px;border-radius:12px 0 20px 0;font:900 13px system-ui}
+.tag{display:inline-block;padding:2px 10px;border-radius:9px;background:var(--line);color:var(--mut);font-size:12px;margin-bottom:6px}
+.up{color:var(--grn)}
+.res{position:fixed;inset:0;background:#000c;display:none;place-items:center;z-index:9}.res.on{display:grid}
+.res div{background:var(--card);border:1px solid var(--vio);border-radius:24px;padding:28px;text-align:center;width:80%;animation:pop .3s}
+.res h2{font-size:40px;color:var(--gold)}
+@keyframes pop{from{transform:scale(.7);opacity:0}}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0d0720ee;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:8px 0;border-radius:14px;font:700 12px inherit;font-family:inherit}
+nav button span{display:block;font-size:22px}nav .on{background:#2a1a55;color:#fff}
+.link{background:#0b0618;border-radius:12px;padding:12px;font-family:ui-monospace,monospace;font-size:13px;word-break:break-all;margin-bottom:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="ava">🧸</div>
+  <div class="who"><b id="nm">…</b><small id="rk"></small></div>
+  <div class="chip">💎 <span id="sh">0</span></div>
+  <div class="chip s">⭐ <span id="st">0</span></div>
+</header>
+<main id="v"></main>
+<div class="res" id="res"><div><p id="rt">Из кейса выпало</p><h2 id="rv"></h2><p id="rx" class="sub"></p><button class="btn" onclick="res.classList.remove('on')">Забрать</button></div></div>
+<nav id="nav"></nav>
+<script>
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const TABS = [["pet","🧸","Питомец"],["case","🎁","Кейсы"],["task","📋","Задания"],["me","👤","Профиль"]];
+let D = null, tab = "pet", tm = null;
+
+async function api(p) {
+  const r = await fetch(p, {method: "POST", headers: {"X-Init-Data": tg?.initData || ""}});
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function load() {
+  try { D = await api("/api/me"); }
+  catch { $("v").innerHTML = '<div class="card"><b>Не удалось загрузить.</b><p class="sub">Открой приложение из бота командой /start и попробуй снова.</p></div>'; return; }
+  $("nm").textContent = D.name; $("sh").textContent = D.shards; $("st").textContent = D.stars.toFixed(2);
+  $("rk").textContent = "Уровень " + D.level;
+  draw();
+}
+function nav() {
+  $("nav").innerHTML = TABS.map(t => `<button class="${t[0]==tab?'on':''}" onclick="go('${t[0]}')"><span>${t[1]}</span>${t[2]}</button>`).join("");
+}
+function go(t) { tab = t; draw(); scrollTo(0, 0); }
+function fmt(s) { const p = n => String(n).padStart(2, "0"); return p(s/3600|0) + ":" + p(s%3600/60|0) + ":" + p(s%60); }
+
+function draw() {
+  nav(); clearInterval(tm);
+  if (!D) return;
+  const f = {pet, case: cases, task: tasks, me: profile}[tab]; $("v").innerHTML = f();
+  if (tab == "case" && D.case_left > 0) tm = setInterval(() => {
+    if (--D.case_left <= 0) return draw();
+    const e = $("cl"); if (e) e.textContent = fmt(D.case_left);
+  }, 1000);
+}
+
+function pet() {
+  const max = D.level >= 10, x = max ? 50 : D.xp % 50;
+  return `<h1>ПИТОМЕЦ</h1>
+  <div class="card"><div class="row">
+    <div class="bear">🧸<em>LVL ${D.level}</em></div>
+    <div style="flex:1"><span class="tag">Обычный</span><h2 style="font-weight:900">Плюшевый мишка</h2>
+    <div class="row sp"><small class="sub">Опыт</small><small class="sub">${x} / 50</small></div>
+    <div class="bar"><i style="width:${x*2}%"></i></div></div></div>
+    <p class="sub" style="margin-top:10px">Уровень ${D.level} из 10 — потолок вида</p></div>
+  <div class="grid"><div class="stat"><small>Приглашения</small><b class="up">+7%</b></div><div class="stat"><small>Задания</small><b class="up">+7%</b></div></div>
+  <div class="card"><b>Как качать питомца</b>
+    <p class="sub" style="margin:6px 0 0">+5 XP за задание, +20 XP, когда друг выполнит ${6} заданий, +3–10 XP за кейс. Каждые 50 XP — новый уровень.</p></div>
+  <button class="btn o" onclick="go('task')">Перейти к заданиям</button>`;
+}
+
+function cases() {
+  const rdy = D.case_left <= 0;
+  return `<h1>КЕЙСЫ</h1><p class="sub">Из кейсов падают осколки и опыт для питомца.</p>
+  <div class="card"><div class="row"><div style="font-size:44px">🎁</div><div style="flex:1"><b style="font-size:18px">Бесплатный кейс</b>
+    <p class="sub" style="margin:0">Раз в 12 часов</p></div></div>
+    <div class="bar"><i style="width:${rdy?100:100-D.case_left/432}%"></i></div>
+    <p class="sub" style="text-align:right;margin:0 0 10px">${rdy?'готов':'через <span id="cl">'+fmt(D.case_left)+'</span>'}</p>
+    <button class="btn" ${rdy?'':'disabled'} onclick="open_()">${rdy?'Открыть':'Ещё не готов'}</button></div>
+  <div class="card"><b>Что внутри</b><p class="sub" style="margin:6px 0 0">5–50 осколков 💎 и 3–10 XP питомцу.</p></div>`;
+}
+async function open_() {
+  const r = await api("/api/case");
+  if (r.error) return tg?.showAlert(r.error);
+  $("rv").textContent = "+" + r.shards + " 💎"; $("rx").textContent = "+" + r.xp + " XP питомцу";
+  $("res").classList.add("on"); tg?.HapticFeedback?.notificationOccurred("success");
+  await load();
+}
+
+function tasks() {
+  const list = D.tasks.length ? D.tasks.map(t => `<div class="card"><div class="row sp"><div><b>Подписаться на ${esc(t.channel)}</b>
+    <p class="sub" style="margin:4px 0 0">+${t.reward} ⭐</p></div><button class="btn o m" onclick="tg?.close()">В бот</button></div></div>`).join("")
+    : '<div class="card"><b>Заданий пока нет</b><p class="sub" style="margin:4px 0 0">Загляни позже или пригласи друга: это тоже даёт звёзды.</p></div>';
+  return `<h1>ЗАДАНИЯ</h1><p class="sub">Задания выполняются в боте. Опыт и звёзды падают на баланс сразу.</p>
+  <div class="card gold"><div class="row sp"><b>Все задания — в боте. Кнопка закроет апп.</b><button class="btn o m" onclick="tg?.close()">Открыть</button></div></div>
+  <div class="grid"><div class="stat"><small>Выполнено</small><b>${D.tasks_done}</b></div><div class="stat"><small>Доступно</small><b>${D.tasks.length}</b></div></div>
+  ${list}`;
+}
+
+function profile() {
+  const link = `https://t.me/${D.bot}?start=ref_${D.id}`, left = Math.max(0, D.min_out - D.stars);
+  return `<h1>ПРОФИЛЬ</h1>
+  <div class="card"><div class="row"><div class="ava" style="width:70px;height:70px;font-size:38px">🧸</div>
+    <div><h2 style="font-weight:900">${esc(D.name)}</h2><span class="tag">Уровень ${D.level} / 10</span></div></div>
+    <div class="row sp" style="margin-top:10px"><small class="sub">Твой ID</small><b>${D.id}</b></div></div>
+  <div class="card gold"><div class="row sp"><b style="font-size:20px">Баланс</b><b style="font-size:24px;color:var(--gold)">${D.stars.toFixed(2)} ⭐</b></div>
+    <div class="bar g"><i style="width:${Math.min(100, D.stars / D.min_out * 100)}%"></i></div>
+    <p style="color:var(--gold);margin-bottom:12px">${left > 0 ? 'До вывода — ' + left.toFixed(2) + ' ⭐' : 'Можно выводить!'}</p>
+    <button class="btn o" onclick="tg?.close()">Вывести в боте</button></div>
+  <div class="grid"><div class="stat"><small>Приглашено</small><b class="up">${D.refs}</b></div><div class="stat"><small>Заданий</small><b class="up">${D.tasks_done}</b></div>
+    <div class="stat"><small>С рефералов</small><b style="color:var(--gold)">${D.ref_earned} ⭐</b></div><div class="stat"><small>Выведено</small><b style="color:var(--gold)">${D.withdrawn} ⭐</b></div></div>
+  <h1 style="font-size:20px">ТВОЯ ССЫЛКА</h1>
+  <div class="card"><div class="link">${link}</div><div class="two">
+    <button class="btn" style="background:#241a40" onclick="copy('${link}')">Скопировать</button>
+    <button class="btn" onclick="share('${link}')">Поделиться</button></div></div>`;
+}
+function copy(t) { navigator.clipboard?.writeText(t); tg?.HapticFeedback?.notificationOccurred("success"); tg?.showAlert("Ссылка скопирована"); }
+function share(l) { const u = "https://t.me/share/url?url=" + encodeURIComponent(l) + "&text=" + encodeURIComponent("Забирай звёзды ⭐"); tg ? tg.openTelegramLink(u) : open(u); }
+
+load();
+</script>
+</body>
+</html>
